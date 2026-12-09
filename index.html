@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LongTail Scout — autonomous research agent for long-tail Solana tokens</title>
+<meta name="description" content="An autonomous agent that scans Solana long-tail tokens on a schedule, scores and ranks them transparently, verifies mint/freeze authority on-chain, writes a daily research brief, and keeps an exportable decision journal. Powered by the CoinGecko API and Solana RPC (read-only).">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">🛰️</div>
+    <div>
+      <h1>LongTail Scout</h1>
+      <p class="tagline">An autonomous research agent for long-tail Solana tokens — it scans, ranks, decides, and writes it all down.</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="dataStatus" class="pill">Starting…</span>
+    <button id="settingsBtn" class="btn btn-ghost" type="button">Settings</button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden" role="alert"></div>
+
+<section class="sol-strip" aria-label="Solana network status">
+  <span>Solana slot <strong id="solSlot">…</strong></span>
+  <span>Epoch <strong id="solEpoch">…</strong> (<span id="solEpochProgress">…</span>)</span>
+  <span>~TPS <strong id="solTps">…</strong></span>
+  <span class="muted">via <span id="solRpc">public RPC</span> · read-only, no wallet</span>
+  <span class="muted" id="updatedAt"></span>
+</section>
+
+<main class="layout">
+  <aside class="panel agent-panel">
+    <h2>🤖 Agent control</h2>
+    <p class="muted small">Scout runs itself: it scans the Solana long tail, scores every token, journals its watch/reject calls with reasons, and rewrites the daily brief after each scan.</p>
+    <div class="agent-controls">
+      <button id="scanNowBtn" class="btn" type="button">Scan now</button>
+      <label class="small">Auto-scan
+        <select id="intervalSelect">
+          <option value="0">Off</option>
+          <option value="5">Every 5 min</option>
+          <option value="15" selected>Every 15 min</option>
+          <option value="30">Every 30 min</option>
+          <option value="60">Every hour</option>
+        </select>
+      </label>
+      <span id="nextScan" class="muted small"></span>
+    </div>
+    <div class="stats">
+      <div class="stat"><span id="statWatch">—</span><label>Watch</label></div>
+      <div class="stat"><span id="statMonitor">—</span><label>Monitor</label></div>
+      <div class="stat"><span id="statReject">—</span><label>Reject</label></div>
+      <div class="stat"><span id="statTop">—</span><label>Top Scout</label></div>
+      <div class="stat"><span id="statJournal">—</span><label>Journal entries</label></div>
+    </div>
+    <h3>Agent log</h3>
+    <div id="agentLog" class="agent-log"></div>
+    <h3>How the agent decides</h3>
+    <ul class="small muted how">
+      <li><strong>Scout Score</strong> = 30% liquidity (vol/mcap) + 30% momentum (24h/7d) + 20% stability (inverse sparkline volatility) + 20% market-cap band fit ($1M–$500M sweet spot).</li>
+      <li><strong>Watch</strong>: score ≥ 65, momentum ≥ 55, liquidity ≥ 50.</li>
+      <li><strong>Reject</strong>: hard gates — liquidity &lt; 25 or volatility &gt; 15%/day — or score &lt; 40.</li>
+      <li><strong>Monitor</strong>: everything in between; re-checked next scan.</li>
+      <li>Pegged assets (price within 2% of $1, or near-zero 7d volatility — both with a 7d move &lt; 2%) are excluded from the universe before ranking.</li>
+      <li>Every call is journaled with its reason. You can override any call — overrides are journaled too.</li>
+    </ul>
+  </aside>
+
+  <section class="panel table-panel">
+    <div class="table-head">
+      <h2>Agent ranking</h2>
+      <div class="filters">
+        <input id="searchInput" type="search" placeholder="Search name or symbol…">
+        <select id="decisionFilter">
+          <option value="all">All decisions</option>
+          <option value="watch">Watch</option>
+          <option value="monitor">Monitor</option>
+          <option value="reject">Reject</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>#</th><th>Token</th><th class="num">Price</th><th class="num">Mcap</th>
+          <th class="num">24h</th><th class="num">7d</th><th class="num">Scout</th><th>Decision</th>
+        </tr></thead>
+        <tbody id="tokenRows"></tbody>
+      </table>
+      <p id="emptyState" class="muted hidden">No tokens match — wait for the scan to finish or clear the filters.</p>
+    </div>
+  </section>
+
+  <aside class="panel drawer" id="drawer">
+    <div class="drawer-head">
+      <h2 id="dName">Select a token</h2>
+      <button id="drawerClose" class="btn btn-ghost small" type="button">Close</button>
+    </div>
+    <div id="drawerBody">
+      <p class="muted">Pick any ranked token to see its Scout Score breakdown, the agent's reasoning, a read-only Solana mint/freeze-authority verification, and to override the agent's call.</p>
+    </div>
+  </aside>
+</main>
+
+<section class="panel brief-panel">
+  <div class="table-head">
+    <h2>📰 Daily research brief <span class="muted small">(written by the agent after every scan)</span></h2>
+    <div class="filters">
+      <button id="copyBrief" class="btn small" type="button">Copy brief</button>
+      <button id="downloadBrief" class="btn small btn-ghost" type="button">Download .md</button>
+    </div>
+  </div>
+  <pre id="briefText" class="brief">The brief appears after the first scan…</pre>
+</section>
+
+<section class="panel journal-panel" id="journalPanel">
+  <div class="table-head">
+    <h2>📓 Decision journal</h2>
+    <div class="filters">
+      <button id="exportCsv" class="btn small" type="button">Export CSV</button>
+      <button id="exportMd" class="btn small btn-ghost" type="button">Export Markdown</button>
+      <button id="clearJournal" class="btn small btn-ghost" type="button">Clear</button>
+    </div>
+  </div>
+  <p class="muted small">The agent records its top watch calls and notable rejects after every scan — decision, scores, and the exact reason. Human overrides are marked as such. Stored only in your browser (localStorage).</p>
+  <div id="journalEntries"></div>
+</section>
+
+<footer>
+  <p>Market data by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a> (CoinGecko API) · On-chain verification via public Solana JSON-RPC, read-only · <a href="https://solscan.io" target="_blank" rel="noopener">Solscan</a> links for manual checks.</p>
+  <p class="muted">LongTail Scout is a research tool, not financial advice. Scores are transparent heuristics over public data — verify mint/freeze authority and do your own research before acting. No wallet connect, no signing, no tracking.</p>
+</footer>
+
+<div id="settingsModal" class="modal hidden" role="dialog" aria-label="Settings">
+  <div class="modal-card">
+    <h2>Settings</h2>
+    <label>CoinGecko API key (optional)
+      <input id="apiKeyInput" type="password" placeholder="Leave empty to use the keyless public API" autocomplete="off">
+    </label>
+    <p class="muted small">Scout works keyless. A free CoinGecko Demo key raises rate limits. Your key is stored only in this browser's localStorage and sent only to CoinGecko — it is never in the code or on a server.</p>
+    <label>Custom Solana RPC URL (optional)
+      <input id="rpcInput" type="text" placeholder="https://api.mainnet-beta.solana.com" autocomplete="off">
+    </label>
+    <div class="decision-btns">
+      <button id="settingsSave" class="btn" type="button">Save &amp; rescan</button>
+      <button id="settingsClose" class="btn btn-ghost" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="sample-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
