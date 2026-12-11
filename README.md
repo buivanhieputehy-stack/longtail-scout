@@ -82,11 +82,20 @@ styles.css      Styling
 sample-data.js  SAMPLE fallback: real CoinGecko snapshot (2026-12-06), long-tail subset
 test.js         Node tests for scoring / decisions / brief / exports
 .env.example    Optional settings (no real keys)
+shots/          Screenshots of the running app (live data, 2026-12-11)
+SUBMIT-TEXT.md  Hackathon submission text + demo video script
 ```
 
 ## Screenshots
 
-_(Added with the demo video — see the hackathon submission.)_
+Captured with headless Chromium against the running app with **live** CoinGecko and
+Solana data on 2026-12-11 (scan of 65 ranked tokens: 0 watch / 43 monitor / 22 reject —
+the agent keeps its thresholds rather than inventing a watchlist).
+
+| | |
+|---|---|
+| ![Agent console: ranking, stats, agent log](shots/scout-main.png) | ![Token panel with on-chain verification](shots/scout-token-verify.png) |
+| ![Daily research brief](shots/scout-brief.png) | ![Decision journal](shots/scout-journal.png) |
 
 ## Notes & limits
 
